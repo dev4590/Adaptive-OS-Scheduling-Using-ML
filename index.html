@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Adaptive OS Scheduling using ML</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#060b14;
+  --surface:#0c1424;
+  --card:#101d30;
+  --border:#1a3050;
+  --accent:#00e5ff;
+  --accent2:#7c3aed;
+  --accent3:#10b981;
+  --warn:#f59e0b;
+  --danger:#ef4444;
+  --text:#e2e8f0;
+  --muted:#64748b;
+  --glow: 0 0 20px rgba(0,229,255,0.25);
+}
+
+*{margin:0;padding:0;box-sizing:border-box;}
+
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Exo 2',sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* ── Grid BG ── */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,229,255,.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,229,255,.03) 1px,transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;z-index:0;
+}
+
+/* ── Header ── */
+header{
+  position:relative;z-index:10;
+  padding:2rem 3rem 1.5rem;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  background:linear-gradient(135deg,rgba(0,229,255,.05),rgba(124,58,237,.05));
+}
+.brand{display:flex;align-items:center;gap:1.25rem;}
+.brand-icon{
+  width:52px;height:52px;border-radius:12px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;font-size:1.6rem;
+  box-shadow:0 0 30px rgba(0,229,255,.4);
+  animation:pulse 3s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{box-shadow:0 0 20px rgba(0,229,255,.4);}50%{box-shadow:0 0 40px rgba(0,229,255,.7);}}
+.brand-text h1{
+  font-size:1.55rem;font-weight:900;letter-spacing:.04em;
+  background:linear-gradient(90deg,var(--accent),#a78bfa);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.brand-text p{font-size:.78rem;color:var(--muted);font-family:'Share Tech Mono',monospace;letter-spacing:.1em;}
+.status-badge{
+  display:flex;align-items:center;gap:.5rem;
+  padding:.4rem 1rem;border-radius:99px;
+  border:1px solid var(--border);font-size:.78rem;
+  font-family:'Share Tech Mono',monospace;
+}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);animation:blink 2s infinite;}
+.status-dot.online{background:var(--accent3);}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:.3;}}
+
+/* ── Layout ── */
+main{position:relative;z-index:1;padding:2rem 3rem;max-width:1600px;margin:0 auto;}
+
+/* ── Control Panel ── */
+.control-panel{
+  display:grid;grid-template-columns:1fr 1fr 1fr auto auto;
+  gap:1rem;align-items:end;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:1.5rem;margin-bottom:2rem;
+}
+.ctrl-group{display:flex;flex-direction:column;gap:.5rem;}
+.ctrl-group label{font-size:.72rem;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;font-family:'Share Tech Mono',monospace;}
+select,input[type=range]{
+  background:var(--surface);border:1px solid var(--border);
+  color:var(--text);border-radius:8px;padding:.55rem .75rem;
+  font-family:'Exo 2',sans-serif;font-size:.9rem;
+  transition:border-color .2s;outline:none;
+}
+select:focus,input:focus{border-color:var(--accent);}
+.range-row{display:flex;align-items:center;gap:.75rem;}
+input[type=range]{
+  -webkit-appearance:none;height:4px;padding:0;
+  background:linear-gradient(90deg,var(--accent) var(--pct,50%),var(--border) var(--pct,50%));
+  cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  background:var(--accent);box-shadow:0 0 8px var(--accent);cursor:pointer;
+}
+.range-val{font-family:'Share Tech Mono',monospace;color:var(--accent);font-size:.9rem;min-width:2rem;text-align:center;}
+.btn{
+  padding:.65rem 1.5rem;border-radius:10px;border:none;cursor:pointer;
+  font-family:'Exo 2',sans-serif;font-weight:700;font-size:.9rem;
+  letter-spacing:.05em;transition:all .2s;
+}
+.btn-primary{
+  background:linear-gradient(135deg,var(--accent),#00b0cc);
+  color:#000;box-shadow:0 0 20px rgba(0,229,255,.3);
+}
+.btn-primary:hover{box-shadow:0 0 35px rgba(0,229,255,.5);transform:translateY(-1px);}
+.btn-secondary{
+  background:linear-gradient(135deg,var(--accent2),#5b21b6);
+  color:#fff;box-shadow:0 0 20px rgba(124,58,237,.3);
+}
+.btn-secondary:hover{box-shadow:0 0 35px rgba(124,58,237,.5);transform:translateY(-1px);}
+.btn:active{transform:translateY(0);}
+
+/* ── KPI Cards ── */
+.kpi-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:1rem;margin-bottom:2rem;}
+.kpi-card{
+  background:var(--card);border:1px solid var(--border);border-radius:14px;
+  padding:1.2rem 1rem;position:relative;overflow:hidden;transition:all .3s;
+}
+.kpi-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent-c,var(--accent)),transparent);
+}
+.kpi-card:hover{border-color:var(--accent-c,var(--accent));transform:translateY(-2px);}
+.kpi-label{font-size:.68rem;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;font-family:'Share Tech Mono',monospace;margin-bottom:.5rem;}
+.kpi-val{font-size:2rem;font-weight:700;font-family:'Share Tech Mono',monospace;color:var(--accent-c,var(--accent));}
+.kpi-sub{font-size:.75rem;color:var(--muted);margin-top:.2rem;}
+.kpi-card.green{--accent-c:var(--accent3);}
+.kpi-card.purple{--accent-c:#a78bfa;}
+.kpi-card.warn{--accent-c:var(--warn);}
+.kpi-card.red{--accent-c:var(--danger);}
+
+/* ── Chart Grid ── */
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-bottom:2rem;}
+.chart-card{
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:1.5rem;
+}
+.chart-card.wide{grid-column:1/-1;}
+.chart-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;}
+.chart-title{font-size:1rem;font-weight:700;letter-spacing:.04em;}
+.chart-badge{
+  font-size:.7rem;font-family:'Share Tech Mono',monospace;
+  padding:.25rem .65rem;border-radius:99px;
+  background:rgba(0,229,255,.1);color:var(--accent);border:1px solid rgba(0,229,255,.2);
+}
+.chart-wrap{position:relative;height:260px;}
+.chart-wrap.tall{height:320px;}
+
+/* ── ML verdict ── */
+.verdict-bar{
+  display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:1.5rem;margin-bottom:2rem;
+}
+.verdict-label{font-family:'Share Tech Mono',monospace;font-size:.75rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;}
+.verdict-algo{
+  font-size:1.4rem;font-weight:900;letter-spacing:.05em;
+  background:linear-gradient(90deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.verdict-check{font-size:1.6rem;}
+.divider{width:1px;height:40px;background:var(--border);}
+.verdict-best{font-size:1rem;font-weight:700;color:var(--accent3);}
+.accuracy-pill{
+  margin-left:auto;padding:.4rem 1.1rem;border-radius:99px;
+  font-family:'Share Tech Mono',monospace;font-size:.85rem;font-weight:700;
+}
+.accuracy-pill.match{background:rgba(16,185,129,.15);color:var(--accent3);border:1px solid var(--accent3);}
+.accuracy-pill.mismatch{background:rgba(239,68,68,.12);color:var(--danger);border:1px solid var(--danger);}
+
+/* ── Process table ── */
+.table-card{
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:1.5rem;margin-bottom:2rem;
+}
+table{width:100%;border-collapse:collapse;font-size:.88rem;}
+th{
+  padding:.65rem 1rem;text-align:left;
+  font-family:'Share Tech Mono',monospace;font-size:.7rem;letter-spacing:.12em;
+  color:var(--muted);border-bottom:1px solid var(--border);
+}
+td{padding:.6rem 1rem;border-bottom:1px solid rgba(26,48,80,.5);}
+tr:last-child td{border-bottom:none;}
+tr:hover td{background:rgba(0,229,255,.03);}
+.pid-badge{
+  display:inline-block;padding:.15rem .55rem;border-radius:6px;
+  background:rgba(0,229,255,.1);color:var(--accent);
+  font-family:'Share Tech Mono',monospace;font-size:.8rem;
+}
+
+/* ── Full showdown ── */
+.showdown-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;}
+.showdown-col{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:1.2rem;transition:all .3s;
+}
+.showdown-col.winner{
+  border-color:var(--accent3);
+  background:rgba(16,185,129,.07);
+  box-shadow:0 0 20px rgba(16,185,129,.15);
+}
+.showdown-col.ml-col{
+  border-color:var(--accent);
+  background:rgba(0,229,255,.07);
+  box-shadow:0 0 20px rgba(0,229,255,.15);
+}
+.sc-name{font-size:.75rem;font-weight:700;margin-bottom:.75rem;letter-spacing:.04em;}
+.sc-metric{display:flex;justify-content:space-between;padding:.3rem 0;font-size:.8rem;color:var(--muted);}
+.sc-metric span:last-child{font-family:'Share Tech Mono',monospace;color:var(--text);}
+
+/* ── Loader ── */
+.loader{display:none;align-items:center;justify-content:center;gap:.75rem;padding:2rem;color:var(--muted);font-family:'Share Tech Mono',monospace;font-size:.85rem;}
+.spinner{width:20px;height:20px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.loader.active{display:flex;}
+
+/* ── Tabs ── */
+.tabs{display:flex;gap:.5rem;margin-bottom:1.5rem;}
+.tab{
+  padding:.5rem 1.2rem;border-radius:8px;border:1px solid var(--border);
+  font-size:.82rem;font-weight:600;cursor:pointer;background:transparent;
+  color:var(--muted);transition:all .2s;
+}
+.tab.active{background:rgba(0,229,255,.1);color:var(--accent);border-color:var(--accent);}
+
+/* ── Responsive ── */
+@media(max-width:1100px){
+  .kpi-grid{grid-template-columns:repeat(3,1fr);}
+  .chart-grid{grid-template-columns:1fr;}
+  .chart-card.wide{grid-column:auto;}
+  .control-panel{grid-template-columns:1fr 1fr;}
+  .showdown-grid{grid-template-columns:1fr 1fr;}
+}
+@media(max-width:700px){
+  header{flex-direction:column;gap:1rem;padding:1.5rem;}
+  main{padding:1rem;}
+  .control-panel{grid-template-columns:1fr;}
+  .kpi-grid{grid-template-columns:1fr 1fr;}
+  .showdown-grid{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="brand">
+    <div class="brand-icon">⚙</div>
+    <div class="brand-text">
+      <h1>Adaptive OS Scheduling using ML</h1>
+      <p>// INTELLIGENT PROCESS SCHEDULER · RANDOM FOREST POWERED</p>
+    </div>
+  </div>
+  <div class="status-badge">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">Connecting...</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── CONTROLS ── -->
+  <div class="control-panel">
+    <div class="ctrl-group">
+      <label>Scenario</label>
+      <select id="scenarioSelect">
+        <option value="0">A — Uniform Spread Load</option>
+        <option value="1">B — Mixed Burst Distribution</option>
+        <option value="2">C — Critical Heavyweight Processing</option>
+        <option value="3">D — Synchronous High-Concurrency</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Processes</label>
+      <div class="range-row">
+        <input type="range" id="nProc" min="4" max="20" value="8"
+               oninput="this.style.setProperty('--pct',(this.value-4)/16*100+'%');document.getElementById('nProcVal').textContent=this.value" style="--pct:25%"/>
+        <span class="range-val" id="nProcVal">8</span>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <label>Time Quantum</label>
+      <div class="range-row">
+        <input type="range" id="tq" min="1" max="15" value="4"
+               oninput="this.style.setProperty('--pct',(this.value-1)/14*100+'%');document.getElementById('tqVal').textContent=this.value" style="--pct:21%"/>
+        <span class="range-val" id="tqVal">4</span>
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="runSingle()">▶ Run Simulation</button>
+    <button class="btn btn-secondary" onclick="runAll()">⚡ Full Showdown</button>
+  </div>
+
+  <!-- ── LOADER ── -->
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <span id="loaderMsg">Running simulation...</span>
+  </div>
+
+  <!-- ── KPI CARDS ── -->
+  <div class="kpi-grid" id="kpiGrid" style="display:none">
+    <div class="kpi-card">
+      <div class="kpi-label">ML Predicted</div>
+      <div class="kpi-val" id="kpiPredicted">—</div>
+      <div class="kpi-sub">Algorithm chosen by model</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-label">Best Actual</div>
+      <div class="kpi-val" id="kpiBest">—</div>
+      <div class="kpi-sub">Lowest composite score</div>
+    </div>
+    <div class="kpi-card purple">
+      <div class="kpi-label">ML Composite</div>
+      <div class="kpi-val" id="kpiComposite">—</div>
+      <div class="kpi-sub">Penalty + 2×Response</div>
+    </div>
+    <div class="kpi-card warn">
+      <div class="kpi-label">Processes</div>
+      <div class="kpi-val" id="kpiProcs">—</div>
+      <div class="kpi-sub">Simulated this run</div>
+    </div>
+    <div class="kpi-card red">
+      <div class="kpi-label">Time Quantum</div>
+      <div class="kpi-val" id="kpiTQ">—</div>
+      <div class="kpi-sub">Round-Robin slice (ms)</div>
+    </div>
+  </div>
+
+  <!-- ── VERDICT BAR ── -->
+  <div class="verdict-bar" id="verdictBar" style="display:none">
+    <div>
+      <div class="verdict-label">ML Prediction</div>
+      <div class="verdict-algo" id="vPredicted">—</div>
+    </div>
+    <div class="divider"></div>
+    <div>
+      <div class="verdict-label">Actual Best</div>
+      <div class="verdict-best" id="vBest">—</div>
+    </div>
+    <span class="verdict-check" id="vCheck">🤔</span>
+    <div class="accuracy-pill" id="vPill">—</div>
+  </div>
+
+  <!-- ── CHARTS ── -->
+  <div class="chart-grid" id="chartsArea" style="display:none">
+    <!-- Bar: Composite Score -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <span class="chart-title">📊 Composite Score Comparison</span>
+        <span class="chart-badge">LOWER = BETTER</span>
+      </div>
+      <div class="chart-wrap"><canvas id="barComposite"></canvas></div>
+    </div>
+
+    <!-- Bar: Waiting Time -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <span class="chart-title">⏱ Average Waiting Time</span>
+        <span class="chart-badge">LOWER = BETTER</span>
+      </div>
+      <div class="chart-wrap"><canvas id="barWait"></canvas></div>
+    </div>
+
+    <!-- Line: All metrics per algo -->
+    <div class="chart-card wide">
+      <div class="chart-header">
+        <span class="chart-title">📈 Multi-Metric Radar Overview (normalised)</span>
+        <span class="chart-badge">WAIT · TURNAROUND · PENALTY · RESPONSE</span>
+      </div>
+      <div class="chart-wrap tall"><canvas id="lineMetrics"></canvas></div>
+    </div>
+
+    <!-- Doughnut: Composite distribution -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <span class="chart-title">🍩 Composite Score Share</span>
+        <span class="chart-badge">PROPORTIONAL</span>
+      </div>
+      <div class="chart-wrap"><canvas id="doughnutComposite"></canvas></div>
+    </div>
+
+    <!-- Bar: Response time -->
+    <div class="chart-card">
+      <div class="chart-header">
+        <span class="chart-title">⚡ Average Response Time</span>
+        <span class="chart-badge">LOWER = BETTER</span>
+      </div>
+      <div class="chart-wrap"><canvas id="barResponse"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ── PROCESS TABLE ── -->
+  <div class="table-card" id="procTable" style="display:none">
+    <div class="chart-header">
+      <span class="chart-title">🧮 Process Queue</span>
+      <span class="chart-badge" id="tblBadge">—</span>
+    </div>
+    <table>
+      <thead><tr>
+        <th>PID</th><th>Arrival Time</th><th>Burst Time</th><th>Priority</th>
+      </tr></thead>
+      <tbody id="procTbody"></tbody>
+    </table>
+  </div>
+
+  <!-- ── FULL SHOWDOWN ── -->
+  <div id="showdownArea" style="display:none">
+    <div class="chart-header" style="margin-bottom:1rem">
+      <span class="chart-title" style="font-size:1.2rem">⚡ Full Showdown — All 4 Scenarios</span>
+    </div>
+
+    <!-- Cumulative bar chart -->
+    <div class="chart-card wide" style="margin-bottom:1.5rem">
+      <div class="chart-header">
+        <span class="chart-title">📊 Cumulative Composite Score (all scenarios)</span>
+        <span class="chart-badge">ML vs STATIC</span>
+      </div>
+      <div class="chart-wrap tall"><canvas id="showdownBar"></canvas></div>
+    </div>
+
+    <!-- Line: cumulative wait vs response -->
+    <div class="chart-card wide" style="margin-bottom:1.5rem">
+      <div class="chart-header">
+        <span class="chart-title">📈 Cumulative Wait &amp; Response Time</span>
+        <span class="chart-badge">ML vs STATIC</span>
+      </div>
+      <div class="chart-wrap tall"><canvas id="showdownLine"></canvas></div>
+    </div>
+
+    <!-- Per-scenario columns -->
+    <div class="showdown-grid" id="showdownCols"></div>
+  </div>
+
+</main>
+
+<script>
+/* ── palette ── */
+const COLORS={
+  FCFS:'rgba(239,68,68,0.85)',
+  SJF:'rgba(245,158,11,0.85)',
+  Priority:'rgba(124,58,237,0.85)',
+  RR:'rgba(16,185,129,0.85)',
+  ML_Dynamic:'rgba(0,229,255,0.9)'
+};
+const BORDER={
+  FCFS:'#ef4444',SJF:'#f59e0b',Priority:'#7c3aed',RR:'#10b981',ML_Dynamic:'#00e5ff'
+};
+
+const chartInstances={};
+function destroyChart(id){if(chartInstances[id]){chartInstances[id].destroy();delete chartInstances[id];}}
+
+const defaultChartOpts={
+  responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{labels:{color:'#94a3b8',font:{family:"'Exo 2'",size:12}}}},
+  scales:{
+    x:{ticks:{color:'#64748b'},grid:{color:'rgba(26,48,80,0.5)'}},
+    y:{ticks:{color:'#64748b'},grid:{color:'rgba(26,48,80,0.5)'}}
+  }
+};
+
+/* ── status check ── */
+async function checkStatus(){
+  try{
+    const r=await fetch('/api/status');
+    const d=await r.json();
+    const dot=document.getElementById('statusDot');
+    const txt=document.getElementById('statusText');
+    if(d.model_loaded){dot.classList.add('online');txt.textContent='Model Loaded';}
+    else{txt.textContent='Demo Mode (no pkl)';}
+  }catch{document.getElementById('statusText').textContent='Server Offline';}
+}
+
+function showLoader(msg='Running simulation...'){
+  document.getElementById('loaderMsg').textContent=msg;
+  document.getElementById('loader').classList.add('active');
+}
+function hideLoader(){document.getElementById('loader').classList.remove('active');}
+
+/* ── Single simulation ── */
+async function runSingle(){
+  showLoader('Simulating processes...');
+  document.getElementById('showdownArea').style.display='none';
+
+  const scenario_type=parseInt(document.getElementById('scenarioSelect').value);
+  const n_processes=parseInt(document.getElementById('nProc').value);
+  const time_quantum=parseFloat(document.getElementById('tq').value);
+
+  try{
+    const r=await fetch('/api/simulate',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({scenario_type,n_processes,time_quantum})});
+    const d=await r.json();
+    renderSingle(d);
+  }catch(e){alert('Error: '+e.message);}
+  hideLoader();
+}
+
+function renderSingle(d){
+  const algos=['FCFS','SJF','Priority','RR'];
+  const m=d.metrics;
+
+  /* KPI */
+  document.getElementById('kpiGrid').style.display='grid';
+  document.getElementById('kpiPredicted').textContent=d.predicted_algo;
+  document.getElementById('kpiBest').textContent=d.best_scheduler;
+  document.getElementById('kpiComposite').textContent=d.ml_composite.toFixed(2);
+  document.getElementById('kpiProcs').textContent=d.n_processes;
+  document.getElementById('kpiTQ').textContent=d.time_quantum.toFixed(1);
+
+  /* Verdict */
+  document.getElementById('verdictBar').style.display='flex';
+  document.getElementById('vPredicted').textContent=d.predicted_algo;
+  document.getElementById('vBest').textContent=d.best_scheduler;
+  const match=d.predicted_algo===d.best_scheduler;
+  document.getElementById('vCheck').textContent=match?'✅':'❌';
+  const pill=document.getElementById('vPill');
+  pill.textContent=match?'✔ Correct Prediction':'✘ Mismatch';
+  pill.className='accuracy-pill '+(match?'match':'mismatch');
+
+  /* Charts area */
+  document.getElementById('chartsArea').style.display='grid';
+
+  /* Bar: composite */
+  destroyChart('barComposite');
+  chartInstances['barComposite']=new Chart(document.getElementById('barComposite'),{
+    type:'bar',
+    data:{
+      labels:algos,
+      datasets:[{
+        label:'Composite Score',
+        data:algos.map(a=>m[a].composite),
+        backgroundColor:algos.map(a=>COLORS[a]),
+        borderColor:algos.map(a=>BORDER[a]),
+        borderWidth:2,borderRadius:6
+      }]
+    },
+    options:{...defaultChartOpts,plugins:{...defaultChartOpts.plugins,
+      legend:{display:false},
+      tooltip:{callbacks:{label:ctx=>'Score: '+ctx.parsed.y.toFixed(2)}}
+    }}
+  });
+
+  /* Bar: wait */
+  destroyChart('barWait');
+  chartInstances['barWait']=new Chart(document.getElementById('barWait'),{
+    type:'bar',
+    data:{
+      labels:algos,
+      datasets:[{
+        label:'Avg Wait Time',
+        data:algos.map(a=>m[a].wait),
+        backgroundColor:algos.map(a=>COLORS[a]),
+        borderColor:algos.map(a=>BORDER[a]),
+        borderWidth:2,borderRadius:6
+      }]
+    },
+    options:{...defaultChartOpts,plugins:{...defaultChartOpts.plugins,legend:{display:false}}}
+  });
+
+  /* Bar: response */
+  destroyChart('barResponse');
+  chartInstances['barResponse']=new Chart(document.getElementById('barResponse'),{
+    type:'bar',
+    data:{
+      labels:algos,
+      datasets:[{
+        label:'Avg Response Time',
+        data:algos.map(a=>m[a].response),
+        backgroundColor:algos.map(a=>COLORS[a]),
+        borderColor:algos.map(a=>BORDER[a]),
+        borderWidth:2,borderRadius:6
+      }]
+    },
+    options:{...defaultChartOpts,plugins:{...defaultChartOpts.plugins,legend:{display:false}}}
+  });
+
+  /* Line: multi-metric */
+  const maxVals={
+    wait:Math.max(...algos.map(a=>m[a].wait))||1,
+    turnaround:Math.max(...algos.map(a=>m[a].turnaround))||1,
+    penalty:Math.max(...algos.map(a=>m[a].penalty))||1,
+    response:Math.max(...algos.map(a=>m[a].response))||1,
+  };
+  destroyChart('lineMetrics');
+  chartInstances['lineMetrics']=new Chart(document.getElementById('lineMetrics'),{
+    type:'line',
+    data:{
+      labels:['Wait','Turnaround','Priority Penalty','Response'],
+      datasets:algos.map(a=>({
+        label:a,
+        data:[
+          m[a].wait/maxVals.wait,
+          m[a].turnaround/maxVals.turnaround,
+          m[a].penalty/maxVals.penalty,
+          m[a].response/maxVals.response
+        ],
+        borderColor:BORDER[a],backgroundColor:COLORS[a].replace('0.85','0.12'),
+        borderWidth:2,pointRadius:5,pointHoverRadius:8,tension:.35,fill:true
+      }))
+    },
+    options:{
+      ...defaultChartOpts,
+      plugins:{
+        legend:{labels:{color:'#94a3b8',font:{family:"'Exo 2'",size:12}}},
+        tooltip:{callbacks:{label:ctx=>ctx.dataset.label+': '+(ctx.parsed.y*100).toFixed(1)+'%'}}
+      },
+      scales:{
+        x:{ticks:{color:'#64748b'},grid:{color:'rgba(26,48,80,0.5)'}},
+        y:{min:0,max:1,ticks:{color:'#64748b',callback:v=>(v*100)+'%'},grid:{color:'rgba(26,48,80,0.5)'}}
+      }
+    }
+  });
+
+  /* Doughnut */
+  destroyChart('doughnutComposite');
+  chartInstances['doughnutComposite']=new Chart(document.getElementById('doughnutComposite'),{
+    type:'doughnut',
+    data:{
+      labels:algos,
+      datasets:[{
+        data:algos.map(a=>m[a].composite),
+        backgroundColor:algos.map(a=>COLORS[a]),
+        borderColor:algos.map(a=>BORDER[a]),
+        borderWidth:2,hoverOffset:8
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom',labels:{color:'#94a3b8',font:{family:"'Exo 2'",size:12},padding:16}}}
+    }
+  });
+
+  /* Process table */
+  document.getElementById('procTable').style.display='block';
+  document.getElementById('tblBadge').textContent=d.n_processes+' processes · TQ='+d.time_quantum.toFixed(1);
+  const tbody=document.getElementById('procTbody');
+  tbody.innerHTML=d.processes.map(p=>`
+    <tr>
+      <td><span class="pid-badge">P${p.pid}</span></td>
+      <td>${p.arrival.toFixed(2)}</td>
+      <td>${p.burst.toFixed(2)}</td>
+      <td>${p.priority}</td>
+    </tr>`).join('');
+}
+
+/* ── Full showdown ── */
+async function runAll(){
+  showLoader('Running all 4 scenarios...');
+  document.getElementById('chartsArea').style.display='none';
+  document.getElementById('kpiGrid').style.display='none';
+  document.getElementById('verdictBar').style.display='none';
+  document.getElementById('procTable').style.display='none';
+
+  try{
+    const r=await fetch('/api/run_all',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const d=await r.json();
+    renderShowdown(d);
+  }catch(e){alert('Error: '+e.message);}
+  hideLoader();
+}
+
+function renderShowdown(d){
+  const cum=d.cumulative;
+  const algos=['FCFS','SJF','Priority','RR','ML_Dynamic'];
+  document.getElementById('showdownArea').style.display='block';
+
+  /* Bar: cumulative composite */
+  destroyChart('showdownBar');
+  chartInstances['showdownBar']=new Chart(document.getElementById('showdownBar'),{
+    type:'bar',
+    data:{
+      labels:algos.map(a=>a==='ML_Dynamic'?'ML Dynamic':a),
+      datasets:[{
+        label:'Cumulative Composite Score',
+        data:algos.map(a=>cum[a].composite),
+        backgroundColor:algos.map(a=>COLORS[a]),
+        borderColor:algos.map(a=>BORDER[a]),
+        borderWidth:2,borderRadius:8
+      }]
+    },
+    options:{...defaultChartOpts,plugins:{...defaultChartOpts.plugins,legend:{display:false}}}
+  });
+
+  /* Line: wait & response */
+  destroyChart('showdownLine');
+  chartInstances['showdownLine']=new Chart(document.getElementById('showdownLine'),{
+    type:'bar',
+    data:{
+      labels:algos.map(a=>a==='ML_Dynamic'?'ML Dynamic':a),
+      datasets:[
+        {
+          label:'Total Wait',
+          data:algos.map(a=>cum[a].wait),
+          backgroundColor:algos.map(a=>COLORS[a].replace('0.85','0.6')),
+          borderColor:algos.map(a=>BORDER[a]),
+          borderWidth:2,borderRadius:6
+        },
+        {
+          label:'Total Response',
+          data:algos.map(a=>cum[a].response),
+          backgroundColor:algos.map(a=>COLORS[a].replace('0.85','0.3')),
+          borderColor:algos.map(a=>BORDER[a]),
+          borderWidth:2,borderRadius:6,borderDash:[4,4]
+        }
+      ]
+    },
+    options:{...defaultChartOpts}
+  });
+
+  /* Per-scenario columns */
+  const best_overall=algos.reduce((b,a)=>cum[a].composite<cum[b].composite?a:b,'FCFS');
+  const cols=document.getElementById('showdownCols');
+  cols.innerHTML=d.scenarios.map((sc,i)=>{
+    const m=sc.metrics;
+    const algList=['FCFS','SJF','Priority','RR'];
+    const bestHere=sc.best_scheduler;
+    return `
+      <div class="chart-card" style="padding:1.25rem;">
+        <div class="kpi-label" style="margin-bottom:.5rem">${'ABCD'[i]}</div>
+        <div style="font-size:.88rem;font-weight:700;margin-bottom:1rem;line-height:1.4">${sc.name.replace(/Scenario [A-D]: /,'')}</div>
+        <div class="kpi-label">ML → <span style="color:var(--accent);font-family:'Share Tech Mono',monospace">${sc.predicted_algo}</span></div>
+        <div class="kpi-label" style="margin-bottom:.75rem">Best → <span style="color:var(--accent3);font-family:'Share Tech Mono',monospace">${bestHere}</span>
+          ${sc.predicted_algo===bestHere?'<span style="color:var(--accent3)"> ✓</span>':'<span style="color:var(--danger)"> ✗</span>'}
+        </div>
+        ${algList.map(a=>`
+          <div class="sc-metric" style="${a===bestHere?'color:var(--accent3)':''}">
+            <span>${a}</span><span>${m[a].composite.toFixed(1)}</span>
+          </div>`).join('')}
+      </div>`;
+  }).join('');
+}
+
+/* ── init ── */
+checkStatus();
+</script>
+</body>
+</html>
